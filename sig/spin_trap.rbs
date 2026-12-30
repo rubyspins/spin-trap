@@ -1,23 +1,155 @@
 # Public signatures of SpinTrap, written by hand, and shipped in the gem.
-#
-# They describe what the code does, not what we would like it to do: a Spinel build with
-# `--rbs sig` trusts them and emits native code from them, so a wrong signature here is a
-# wrong program there. Keep them in step with lib/: bin/verify validates them with
-# `rbs -I sig validate` and builds the parity test with them under `--strict-rbs` and
-# `-DSP_RBS_CHECK`.
-#
-# A parameter the code checks itself stays typed for its callers, and the check stays in
-# the code: label still raises ArgumentError for nil, which every signed slot accepts.
+# A Spinel build with `--rbs sig` trusts them, so keep them in step with lib/:
+# bin/verify validates them with `rbs -I sig validate` and builds the parity test
+# with `--strict-rbs` and `-DSP_RBS_CHECK`.
 module SpinTrap
   VERSION: String
+  REGISTRY: Registry
 
-  # How many times the library body has run (1 once loaded, whatever the require order).
-  def self.init_count: () -> Integer
+  def self.registry: () -> Registry
+  def self.enable!: () -> bool
+  def self.disable!: () -> bool
+  def self.enabled?: () -> bool
+  def self.disable_net_connect!: (?allow_localhost: bool, ?allow: untyped) -> nil
+  def self.allow_net_connect!: () -> nil
+  def self.stub_request: (Symbol | String method, untyped uri) -> Stub
+  def self.prefix: (String value) -> Prefix
+  def self.requests: () -> Array[Request]
+  def self.requested?: (Symbol | String method, untyped uri, ?times: Integer?, ?headers: Hash[untyped, untyped]?, ?query: Hash[untyped, untyped]?, ?body: untyped) ?{ (Request) -> untyped } -> bool
+  def self.reset!: () -> nil
 
-  # The name trimmed and upcased, with "!". Raises ArgumentError for nil or a blank name.
-  def self.label: (String name) -> String
+  class Error < StandardError
+  end
 
-  # The non-empty tags, trimmed, joined with separator. nil tags are skipped. Raises
-  # ArgumentError unless tags is an Array.
-  def self.join_tags: (Array[untyped] tags, ?String separator) -> String
+  class NetConnectNotAllowedError < Error
+  end
+
+  class Prefix
+    attr_reader value: String
+
+    def initialize: (String value) -> void
+    def match?: (String uri_string) -> bool
+    def to_s: () -> String
+  end
+
+  class Request
+    @uri: untyped
+    @headers: Hash[String, String]
+
+    attr_reader method: Symbol
+    attr_reader uri: untyped
+    attr_reader headers: Hash[String, String]
+    attr_reader body: String
+    attr_reader host: String
+    attr_reader uri_string: String
+
+    def initialize: (method: Symbol | String, uri: untyped, ?headers: Hash[untyped, untyped]?, ?body: untyped) -> void
+    def base_uri: () -> String
+    def query_pairs: () -> Array[Array[String]]
+    def signature: () -> String
+
+    private
+
+    def normalize_method: (Symbol | String value) -> Symbol
+    def normalize_uri: (untyped value) -> untyped
+    def build_base_uri: (untyped parsed) -> String
+    def normalize_headers: (Hash[untyped, untyped]? raw) -> Hash[String, String]
+    def format_header_value: (untyped value) -> String
+  end
+
+  class Matcher
+    METHODS: Array[Symbol]
+
+    attr_reader method: Symbol
+    attr_reader uri_pattern: untyped
+    attr_reader headers: Hash[String, untyped]?
+    attr_reader query: Hash[String, untyped]?
+    attr_reader body: untyped
+
+    def initialize: (Symbol | String method, untyped uri_pattern) -> void
+    def with: (?headers: Hash[untyped, untyped]?, ?query: Hash[untyped, untyped]?, ?body: untyped) ?{ (Request) -> untyped } -> self
+    def matches?: (Request request) -> bool
+    def mismatch_reasons: (Request request) -> Array[String]
+    def mismatch_score: (Request request) -> Integer
+    def describe: () -> String
+
+    private
+
+    def normalize_method: (Symbol | String value) -> Symbol
+    def normalize_uri_pattern: (untyped value) -> untyped
+    def normalize_expected_headers: (untyped raw) -> Hash[String, untyped]
+    def normalize_expected_query: (untyped raw) -> Hash[String, untyped]
+    def append_exact_uri_mismatches: (Request request, Request expected_req, Array[String] reasons) -> void
+    def combined_query: (Request expected_req) -> Array[Array[untyped]]
+    def query_matches_exact?: (Array[Array[String]] actual_pairs, Array[Array[untyped]] expected_pairs) -> bool
+    def json_matches?: (Hash[untyped, untyped] expected_hash, String actual_body) -> bool
+    def stringify_keys: (untyped value) -> untyped
+    def value_matches?: (untyped expected, String actual) -> bool
+    def format_value: (untyped value) -> String
+  end
+
+  class ResponseAction
+    attr_reader status: Integer
+    attr_reader headers: Hash[untyped, untyped]?
+    attr_reader body: untyped
+    attr_reader reason: String?
+    attr_reader handler: untyped
+
+    def initialize: (?status: Integer, ?headers: Hash[untyped, untyped]?, ?body: untyped, ?reason: String?, ?handler: untyped) -> void
+    def raise_action?: () -> bool
+  end
+
+  class RaiseAction
+    attr_reader error: untyped
+    attr_reader error_message: String?
+
+    def initialize: (untyped error, ?String? message) -> void
+    def raise_action?: () -> bool
+  end
+
+  class Stub
+    attr_reader matcher: Matcher
+    attr_reader times_invoked: Integer
+
+    def initialize: (Matcher matcher) -> void
+    def with: (?headers: Hash[untyped, untyped]?, ?query: Hash[untyped, untyped]?, ?body: untyped) ?{ (Request) -> untyped } -> self
+    def to_return: (?status: Integer, ?headers: Hash[untyped, untyped]?, ?body: untyped, ?reason: String?) ?{ (Request) -> untyped } -> self
+    def to_raise: (?untyped error, ?String? message) -> self
+    def then: () -> self
+    def matches?: (Request request) -> bool
+    def mismatch_reasons: (Request request) -> Array[String]
+    def mismatch_score: (Request request) -> Integer
+    def describe: () -> String
+    def next_action: () -> (ResponseAction | RaiseAction)
+  end
+
+  class Registry
+    LOCALHOSTS: Array[String]
+
+    @stubs: Array[Stub]
+    @requests: Array[Request]
+    @allowed_hosts: Array[untyped]
+
+    def initialize: () -> void
+    def enable!: () -> bool
+    def disable!: () -> bool
+    def enabled?: () -> bool
+    def disable_net_connect!: (?allow_localhost: bool, ?allow: untyped) -> nil
+    def allow_net_connect!: () -> nil
+    def net_connect_allowed?: (String host) -> bool
+    def stub_request: (Symbol | String method, untyped uri) -> Stub
+    def requests: () -> Array[Request]
+    def record: (Request request) -> Request
+    def match_stub: (Request request) -> Stub?
+    def requested?: (Symbol | String method, untyped uri, ?times: Integer?, ?headers: Hash[untyped, untyped]?, ?query: Hash[untyped, untyped]?, ?body: untyped) ?{ (Request) -> untyped } -> bool
+    def reset!: () -> nil
+    def format_unmatched_error: (Request request) -> String
+
+    private
+
+    def normalize_allowed: (untyped allow) -> Array[untyped]
+    def host_rule_matches?: (untyped rule, String host) -> bool
+    def append_nearest_stub: (Array[String] lines, Request request, Array[Stub] stubs) -> void
+    def nearest_stub: (Request request, Array[Stub] stubs) -> Stub
+  end
 end

@@ -1,9 +1,21 @@
 version=0.1.0
-init_count=1
-ascii=RUBY!
-trimmed=SPINEL!
-unicode=ルビー RUBY!
-tags=ruby · ルビー · native
-empty_tags=
-blank_error=name must not be blank
-nil_error=name must be a non-empty String
+no_trap_method=false
+allow_localhost=true
+allow_ipv6_local=true
+allow_exact=true
+allow_regex=true
+deny_external=false
+match_exact=true
+seq1=201
+seq2=202
+seq3_repeat=202
+match_regex=true
+match_prefix=true
+requested_once=true
+requested_twice=false
+requested_body=true
+Real HTTP connections are disabled. Unregistered request: POST https://api.example.com/v1/messages?a=1&b=2
+Nearest registered stub: POST https://api.example.com/v1/messages?b=2&a=1 headers={"authorization" => "Bearer tok", "content-type" => "application/json"} body={"text" => "hello", "nested" => {"ok" => true}}
+  - header "authorization": expected "Bearer tok", got "Bearer wrong"
+  - body: did not match {"text" => "hello", "nested" => {"ok" => true}}
+after_reset=0
