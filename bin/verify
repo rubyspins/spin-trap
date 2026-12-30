@@ -221,14 +221,16 @@ end
 def consumer_script(require_spelling, const_name)
   <<~RUBY
     require "#{require_spelling}"
+    require "net/http"
     puts "version=\#{#{const_name}::VERSION}"
-    #{const_name}.reset!
-    stub = #{const_name}.stub_request(:post, "https://api.example.com/v1/messages")
+    #{const_name}.enable!
+    #{const_name}.disable_net_connect!
+    #{const_name}.stub_request(:post, "https://api.example.com/v1/messages")
       .with(headers: { "authorization" => "Bearer tok" }, body: { "text" => "hello" })
-      .to_return(status: 201, body: '{"id":1}')
-    req = #{const_name}::Request.new(method: :post, uri: "https://api.example.com/v1/messages", headers: { "Authorization" => "Bearer tok" }, body: '{"text":"hello"}')
-    puts "matched=\#{!#{const_name}.registry.match_stub(req).nil?}"
-    puts "status=\#{stub.next_action.status}"
+      .to_return(status: 201, headers: { "content-type" => "application/json" }, body: '{"id":1}')
+    res = Net::HTTP.post(URI("https://api.example.com/v1/messages"), '{"text":"hello"}', { "Authorization" => "Bearer tok" })
+    puts "status=\#{res.code} body=\#{res.body}"
+    puts "requested=\#{#{const_name}.requested?(:post, "https://api.example.com/v1/messages", times: 1)}"
   RUBY
 end
 

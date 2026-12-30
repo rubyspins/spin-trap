@@ -1,57 +1,128 @@
 require "spin_trap"
+require "net/http"
+require "socket"
+require "timeout"
 
 puts "version=#{SpinTrap::VERSION}"
 puts "no_trap_method=#{SpinTrap.respond_to?(:trap)}"
 
+SpinTrap.enable!
 SpinTrap.reset!
-SpinTrap.disable_net_connect!(allow_localhost: true, allow: ["allowed.example", /\.internal\z/])
-puts "allow_localhost=#{SpinTrap.registry.net_connect_allowed?("127.0.0.1")}"
-puts "allow_ipv6_local=#{SpinTrap.registry.net_connect_allowed?("::1")}"
-puts "allow_exact=#{SpinTrap.registry.net_connect_allowed?("allowed.example")}"
-puts "allow_regex=#{SpinTrap.registry.net_connect_allowed?("svc.internal")}"
-puts "deny_external=#{SpinTrap.registry.net_connect_allowed?("api.example.com")}"
+SpinTrap.disable_net_connect!(allow_localhost: true)
 
-# Exact URI, query order insensitivity, case-insensitive headers, JSON body
-stub = SpinTrap.stub_request(:post, "https://api.example.com/v1/messages?b=2&a=1")
+# 1. Exact URI, query order insensitivity, case-insensitive headers, JSON body, multi-value headers
+SpinTrap.stub_request(:post, "https://api.example.com/v1/messages?b=2&a=1")
   .with(
     headers: { "authorization" => "Bearer tok", "content-type" => "application/json" },
     body: { "text" => "hello", "nested" => { "ok" => true } }
   )
-  .to_return(status: 201, body: '{"id":1}')
+  .to_return(
+    status: 201,
+    headers: { "Content-Type" => "application/json", "Set-Cookie" => ["a=1", "b=2"] },
+    body: '{"id":1}'
+  )
+
+res = Net::HTTP.post(
+  URI("https://api.example.com/v1/messages?a=1&b=2"),
+  '{"nested":{"ok":true},"text":"hello"}',
+  { "Authorization" => "Bearer tok", "Content-Type" => "application/json" }
+)
+puts "post_class=#{res.class}"
+puts "post_code=#{res.code} #{res.message}"
+puts "post_ct=#{res["content-type"]}"
+puts "post_cookies=#{res.get_fields("set-cookie").join(";")}"
+puts "post_body=#{res.body}"
+
+# 2. Unmatched request raises NetConnectNotAllowedError with nearest-stub diff
+begin
+  Net::HTTP.post(
+    URI("https://api.example.com/v1/messages?a=1&b=2"),
+    '{"text":"bye"}',
+    { "Authorization" => "Bearer wrong", "Content-Type" => "application/json" }
+  )
+  puts "unmatched=missed"
+rescue SpinTrap::NetConnectNotAllowedError => e
+  puts e.message
+end
+
+# 3. Regex URI, Prefix URI, dynamic response block, streaming read_body, HEAD / 204 bodyless
+SpinTrap.stub_request(:get, %r{\Ahttps://api\.example\.com/items/\d+\z})
+  .to_return { |req| { status: 200, headers: { "X-Seen" => req.uri_string }, body: "item:#{req.uri_string.split("/").last}" } }
+
+item_res = Net::HTTP.get_response(URI("https://api.example.com/items/42"))
+puts "regex_body=#{item_res.body} seen=#{item_res["x-seen"]}"
+
+SpinTrap.stub_request(:any, SpinTrap.prefix("https://cdn.example.com/assets/"))
+  .to_return(status: 200, body: "streamed-bytes")
+
+chunks = []
+Net::HTTP.start("cdn.example.com", 443, use_ssl: true) do |http|
+  http.request_get("/assets/logo.png") { |r| r.read_body { |c| chunks << c } }
+end
+puts "stream_chunks=#{chunks.join}"
+
+SpinTrap.stub_request(:head, "https://api.example.com/ping").to_return(status: 200, body: "ignored")
+SpinTrap.stub_request(:delete, "https://api.example.com/items/42").to_return(status: 204)
+head_res = Net::HTTP.start("api.example.com", 443, use_ssl: true) { |h| h.head("/ping") }
+del_res = Net::HTTP.start("api.example.com", 443, use_ssl: true) { |h| h.delete("/items/42") }
+puts "head_body=#{head_res.code} #{head_res.body.inspect}"
+puts "del_body=#{del_res.code} #{del_res.body.inspect}"
+
+# 4. Sequential responses repeat last response once exhausted
+SpinTrap.stub_request(:get, "https://api.example.com/seq")
+  .to_return(status: 200, body: "first")
   .then
-  .to_return(status: 202, body: '{"id":2}')
+  .to_return(status: 202, body: "second")
 
-req = SpinTrap::Request.new(
-  method: :post,
-  uri: "https://api.example.com:443/v1/messages?a=1&b=2",
-  headers: { "Authorization" => "Bearer tok", "Content-Type" => "application/json", "User-Agent" => "test" },
-  body: '{"nested":{"ok":true},"text":"hello"}'
-)
-puts "match_exact=#{stub.matches?(req)}"
-puts "seq1=#{stub.next_action.status}"
-puts "seq2=#{stub.next_action.status}"
-puts "seq3_repeat=#{stub.next_action.status}"
+puts "seq1=#{Net::HTTP.get(URI("https://api.example.com/seq"))}"
+puts "seq2=#{Net::HTTP.get(URI("https://api.example.com/seq"))}"
+puts "seq3=#{Net::HTTP.get(URI("https://api.example.com/seq"))}"
 
-# Regex and prefix URI matching
-re_stub = SpinTrap.stub_request(:get, %r{\Ahttps://api\.example\.com/items/\d+\z})
-prefix_stub = SpinTrap.stub_request(:any, SpinTrap.prefix("https://cdn.example.com/assets/"))
-puts "match_regex=#{re_stub.matches?(SpinTrap::Request.new(method: :get, uri: "https://api.example.com/items/42"))}"
-puts "match_prefix=#{prefix_stub.matches?(SpinTrap::Request.new(method: :delete, uri: "https://cdn.example.com/assets/a.png"))}"
+# 5. Simulated network errors via to_raise
+SpinTrap.stub_request(:get, "https://api.example.com/timeout").to_raise(Timeout::Error, "timed out")
+SpinTrap.stub_request(:get, "https://api.example.com/refused").to_raise(Errno::ECONNREFUSED)
 
-# Journal & requested?
-SpinTrap.registry.record(req)
-puts "requested_once=#{SpinTrap.requested?(:post, "https://api.example.com/v1/messages?a=1&b=2", times: 1)}"
-puts "requested_twice=#{SpinTrap.requested?(:post, "https://api.example.com/v1/messages?a=1&b=2", times: 2)}"
-puts "requested_body=#{SpinTrap.requested?(:post, "https://api.example.com/v1/messages?b=2&a=1", body: { "text" => "hello", "nested" => { "ok" => true } })}"
+begin
+  Net::HTTP.get(URI("https://api.example.com/timeout"))
+  puts "timeout=missed"
+rescue Timeout::Error => e
+  puts "timeout=#{e.class} #{e.message}"
+end
 
-# Nearest-stub diff formatting
-wrong = SpinTrap::Request.new(
-  method: :post,
-  uri: "https://api.example.com/v1/messages?a=1&b=2",
-  headers: { "Authorization" => "Bearer wrong", "Content-Type" => "application/json" },
-  body: '{"text":"bye"}'
-)
-puts SpinTrap.registry.format_unmatched_error(wrong)
+begin
+  Net::HTTP.get(URI("https://api.example.com/refused"))
+  puts "refused=missed"
+rescue Errno::ECONNREFUSED => e
+  puts "refused=#{e.class}"
+end
+
+# 6. Injectable Transport adapter
+transport = SpinTrap::Transport.new
+t_res = transport.call(method: :get, uri: "https://api.example.com/items/99")
+puts "transport=#{t_res.code} #{t_res.body}"
+
+# 7. Real loopback server allowed with allow_localhost: true, while external hosts stay blocked
+server = TCPServer.new("127.0.0.1", 0)
+port = server.addr[1]
+thread = Thread.new do
+  sock = server.accept
+  while (line = sock.gets)
+    break if line.strip.empty?
+  end
+  sock.write("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\npong")
+  sock.close
+end
+local_res = Net::HTTP.get_response(URI("http://127.0.0.1:#{port}/health"))
+thread.join
+server.close
+puts "localhost=#{local_res.code} #{local_res.body}"
+
+# 8. Journal assertions (requested? with times:, headers:, body:) and reset!
+puts "req_post_1=#{SpinTrap.requested?(:post, "https://api.example.com/v1/messages?b=2&a=1", times: 1, headers: { "Authorization" => "Bearer tok" }, body: { "text" => "hello", "nested" => { "ok" => true } })}"
+puts "req_post_2=#{SpinTrap.requested?(:post, "https://api.example.com/v1/messages?b=2&a=1", times: 2)}"
+puts "req_seq_3=#{SpinTrap.requested?(:get, "https://api.example.com/seq", times: 3)}"
+puts "req_count=#{SpinTrap.requests.length}"
 
 SpinTrap.reset!
 puts "after_reset=#{SpinTrap.requests.length}"
+puts "after_reset_requested=#{SpinTrap.requested?(:get, "https://api.example.com/seq")}"

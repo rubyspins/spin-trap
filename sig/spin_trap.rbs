@@ -17,6 +17,7 @@ module SpinTrap
   def self.requests: () -> Array[Request]
   def self.requested?: (Symbol | String method, untyped uri, ?times: Integer?, ?headers: Hash[untyped, untyped]?, ?query: Hash[untyped, untyped]?, ?body: untyped) ?{ (Request) -> untyped } -> bool
   def self.reset!: () -> nil
+  def self.handle_net_http: (untyped http, untyped net_req, untyped body_arg, untyped block) { () -> untyped } -> untyped
 
   class Error < StandardError
   end
@@ -151,5 +152,35 @@ module SpinTrap
     def host_rule_matches?: (untyped rule, String host) -> bool
     def append_nearest_stub: (Array[String] lines, Request request, Array[Stub] stubs) -> void
     def nearest_stub: (Request request, Array[Stub] stubs) -> Stub
+  end
+
+  module ResponseBuilder
+    REASONS: Hash[String, String]
+
+    def self.execute: (ResponseAction | RaiseAction action, Request request, ?response_body_permitted: bool) ?{ (untyped) -> untyped } -> untyped
+    def self.raise_for: (RaiseAction action) -> bot
+    def self.resolve_spec: (ResponseAction action, Request request) -> Hash[Symbol, untyped]
+    def self.build_http_response: (String code_str, String reason_str, untyped headers, String? body_str, bool response_body_permitted) ?{ (untyped) -> untyped } -> untyped
+    def self.build_spinel_response: (String code_str, String reason_str, untyped headers, String? body_str) ?{ (untyped) -> untyped } -> untyped
+    def self.apply_headers: (untyped res, untyped headers) -> nil
+  end
+
+  module NetHttpPatch
+    def start: () ?{ (untyped) -> untyped } -> untyped
+    def started?: () -> bool
+    def finish: () -> untyped
+    def request: (untyped req, ?untyped body) ?{ (untyped) -> untyped } -> untyped
+  end
+
+  module NetHttpBridge
+    def self.handle: (untyped http, untyped net_req, untyped body_arg, untyped block) { () -> untyped } -> untyped
+    def self.build_request: (untyped http, untyped net_req, untyped body_arg) -> Request
+    def self.build_uri: (untyped http, String path) -> String
+    def self.extract_headers: (untyped net_req) -> Hash[String, String]
+  end
+
+  class Transport
+    def initialize: (?Registry registry) -> void
+    def call: (method: Symbol | String, uri: untyped, ?headers: Hash[untyped, untyped]?, ?body: untyped) ?{ (untyped) -> untyped } -> untyped
   end
 end

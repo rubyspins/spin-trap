@@ -1,21 +1,28 @@
 version=0.1.0
 no_trap_method=false
-allow_localhost=true
-allow_ipv6_local=true
-allow_exact=true
-allow_regex=true
-deny_external=false
-match_exact=true
-seq1=201
-seq2=202
-seq3_repeat=202
-match_regex=true
-match_prefix=true
-requested_once=true
-requested_twice=false
-requested_body=true
+post_class=Net::HTTPCreated
+post_code=201 Created
+post_ct=application/json
+post_cookies=a=1;b=2
+post_body={"id":1}
 Real HTTP connections are disabled. Unregistered request: POST https://api.example.com/v1/messages?a=1&b=2
 Nearest registered stub: POST https://api.example.com/v1/messages?b=2&a=1 headers={"authorization" => "Bearer tok", "content-type" => "application/json"} body={"text" => "hello", "nested" => {"ok" => true}}
   - header "authorization": expected "Bearer tok", got "Bearer wrong"
   - body: did not match {"text" => "hello", "nested" => {"ok" => true}}
+regex_body=item:42 seen=https://api.example.com/items/42
+stream_chunks=streamed-bytes
+head_body=200 nil
+del_body=204 nil
+seq1=first
+seq2=second
+seq3=second
+timeout=Timeout::Error timed out
+refused=Errno::ECONNREFUSED
+transport=200 item:99
+localhost=200 pong
+req_post_1=true
+req_post_2=false
+req_seq_3=true
+req_count=12
 after_reset=0
+after_reset_requested=false
