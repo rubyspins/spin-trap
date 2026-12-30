@@ -1,9 +1,41 @@
 version=0.1.0
-init_count=1
-ascii=RUBY!
-trimmed=SPINEL!
-unicode=ルビー RUBY!
-tags=ruby · ルビー · native
-empty_tags=
-blank_error=name must not be blank
-nil_error=name must be a non-empty String
+no_trap_method=false
+default=SpinTrap::NetConnectNotAllowedError: Real HTTP connections are disabled. Unregistered request: GET http://127.0.0.1:9/
+post_class=Net::HTTPCreated
+post_code=201 Created
+post_ct=application/json
+post_cookies=a=1;b=2
+post_body={"id":1}
+Real HTTP connections are disabled. Unregistered request: POST https://api.example.com/v1/messages?a=1&b=2
+Nearest registered stub: POST https://api.example.com/v1/messages?b=2&a=1 headers={"authorization" => "Bearer tok", "content-type" => "application/json"} body={"text" => "hello", "nested" => {"ok" => true}}
+  - header "authorization": expected "Bearer tok", got "Bearer wrong"
+  - body: did not match {"text" => "hello", "nested" => {"ok" => true}}
+regex_body=item:42 seen=https://api.example.com/items/42
+stream_chunks=streamed-bytes
+head_body=200 nil
+del_body=204 nil
+seq1=first
+seq2=second
+seq3=second
+timeout=Timeout::Error timed out
+refused=Errno::ECONNREFUSED
+transport=200 item:99
+localhost=200 pong
+req_post_1=true
+req_post_2=false
+req_seq_3=true
+req_count=12
+after_reset=0
+after_reset_requested=false
+body_stream=201 uploaded
+modes=ok0,ok1,ok2
+unstarted_count=1
+stream_sent=payload
+block_uses_journal=seen
+json_array=array
+form=form
+form_other=SpinTrap::NetConnectNotAllowedError: Real HTTP connections are disabled. Unregistered request: POST https://api.example.com/form
+framing=Method Not Allowed 6 nil ASCII-8BIT
+hash_body=ArgumentError: a response body must be a String: use JSON.generate for a Hash or Array
+unknown_keys=ArgumentError: unknown response keys id: use status, headers, body and reason
+double_start=IOError: HTTP session already opened

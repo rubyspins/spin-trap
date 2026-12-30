@@ -1,126 +1,61 @@
-# spin-trap
+# SpinTrap
 
-A minimal, dependency-free Ruby gem template that works on **CRuby** (via RubyGems and Bundler) and **Spinel** (via `spin` packages and native AOT compilation) from day one.
+Fake HTTP responses in tests, and block real requests.
 
-Built on top of upstream Spinel's library workflow (`spin new mylib --lib`) with RubyGems packaging, dual-spelling `Bundler.require` support, single-initialization checks, and cross-runtime parity verification.
+A CRuby and [Spinel](https://github.com/rubyspins/spinel) replacement for `webmock` over `Net::HTTP`, with zero external runtime dependencies.
 
-## Quick start
+```ruby
+# Gemfile: gem "spin-trap"
+require "spin_trap"
 
-### Option A: Create a sibling gem locally
+SpinTrap.stub_request(:post, "https://api.example.com/v1/messages")
+  .with(
+    headers: { "authorization" => "Bearer tok", "content-type" => "application/json" },
+    query: { "dry_run" => "1" },
+    body: { "text" => "hello" }
+  )
+  .to_return(status: 201, headers: { "content-type" => "application/json" }, body: '{"id":1}')
 
-```sh
-./bin/new-gem spin-slug          # Ruby Spins family name
-# or any independent name:
-./bin/new-gem my-library
+res = Net::HTTP.post(
+  URI("https://api.example.com/v1/messages?dry_run=1"),
+  '{"text":"hello"}',
+  { "Authorization" => "Bearer tok", "Content-Type" => "application/json" }
+)
+
+SpinTrap.requested?(:post, "https://api.example.com/v1/messages?dry_run=1", times: 1) # => true
+SpinTrap.requests.size # => 1
+SpinTrap.reset!
 ```
 
-`bin/new-gem` creates a clean sibling directory (`../spin-slug`) without touching this template checkout, copying `.git`, or inheriting credentials.
+Load it only in tests. From then on every `Net::HTTP` request without a stub raises `SpinTrap::NetConnectNotAllowedError`. `SpinTrap.disable_net_connect!(allow_localhost: true, allow: ["db.example.com"])` lets some hosts through, and `SpinTrap.allow_net_connect!` lets all through. `SpinTrap.reset!` clears stubs and recorded requests, and keeps that choice.
 
-### Option B: GitHub "Use this template"
+## Matching, sequences, and errors
 
-After creating your repository from this template and cloning it locally, run the one-time in-place rename:
+- **Methods & URIs:** `:any`, `:get`, `:post`, `:put`, `:patch`, `:delete`, `:head`, `:options`, `:trace`; exact `String`/`URI` (default ports normalized, query params order-insensitive), `Regexp`, or `SpinTrap.prefix("https://cdn.example.com/assets/")`.
+- **Headers, query, body:** case-insensitive header subset matching, order-insensitive query matching, and exact `String`, `Regexp`, `Hash` or `Array` (JSON, or a form when that is the content type), or `Proc` body matching.
+- **Sequential & dynamic responses:** chain `.to_return(...).then.to_return(...)` (the last response repeats once exhausted) or pass a block `.to_return { |req| { status: 200, body: req.uri_string } }`. A body is a `String`; its `Content-Length` is filled in.
+- **Simulated failures:** `.to_raise(Timeout::Error, "timed out")` or `.to_raise(Errno::ECONNREFUSED)`.
+- **Unmatched requests:** raise `SpinTrap::NetConnectNotAllowedError` with the request signature and a diff against the nearest registered stub.
+- **Injectable transport:** `SpinTrap::Transport.new.call(method: :get, uri: "...")` dispatches through the same registry for clients that accept an explicit transport.
 
-```sh
-./bin/new-gem --in-place spin-slug
-```
+## How it hooks `Net::HTTP`
 
-Then update the editable metadata in `spin-slug.gemspec`, `LICENSE`, and this `README.md`.
+`spin-trap` uses a compile-time `prepend SpinTrap::NetHttpPatch` inside `class Net::HTTP` (AOT-safe on Spinel without dynamic receiver mutation or method rewriting). When enabled, `start` defers opening the TCP/TLS socket until `request` runs: stubbed or blocked requests never touch the network, while allowed hosts (`allow_localhost: true`, `allow:`, or `allow_net_connect!`) open the real socket and call `super`. A refused connection therefore raises at the request, not at `start`. Call `SpinTrap.disable!` to bypass interception completely.
 
-### Verify both runtimes
+## Scope
 
-```sh
-./bin/verify
-```
+In 0.1.0: `Net::HTTP` interception, request matching, static/sequential/block responses, error simulation, request journal assertions, outbound network blocking, and `SpinTrap::Transport`.
 
-To emit a machine-readable compatibility report (including gem version, source digest, compiler repository and full revision, target, platform, adapter, entry points, commands, separated `compile`/`load`/`behavior`/`unsupported_or_skipped` stages, and outcome):
+Left out: Faraday/Typhoeus/Excon/Patron/Curb adapters, cassette recording and replay (`spin-reel`), and global RSpec DSL helpers. Clients that open their own sockets are neither faked nor blocked. A response's `uri` is set on CRuby only, as Spinel's `Net::HTTP` has none.
 
-```sh
-./bin/verify --spinel-root /path/to/spinel --report build/compat-report.json
-./bin/compat-report check build/compat-report.json --compiler-repo ... --compiler-rev ...
-./bin/compat-report table build/compat-report.json
-```
-
-`bin/verify` exits nonzero if any tool is missing, compilation fails, or CRuby and Spinel disagree:
-
-1. Checks version agreement across `spin.toml`, `lib/spin_trap/version.rb`, and `spin-trap.gemspec`.
-2. Runs `ruby -Ilib test/spin_trap_test.rb` and `spin test` against the committed `test/spin_trap_test.expected` snapshot (never silently regenerating snapshots).
-3. Validates `sig/` with `rbs -I sig validate` and builds the same test with Spinel seeded from it (`--rbs sig --strict-rbs`, C compiled with `-DSP_RBS_CHECK`), against the same snapshot.
-4. Builds and installs the `.gem` into an isolated `GEM_HOME`/`GEM_PATH`, runs `bundle install --local` with a plain `Gemfile` (`gem "spin-trap"`, no `require:` override), asserts `Bundler.require` defines the exact constant and version, and checks both require orders execute initialization exactly once, and checks the installed gem ships `sig/spin_trap.rbs`.
-5. Scaffolds an independent sibling Spinel app (`spin new consumer && spin add spin-trap --path ...`), tests each literal `require` spelling via `spin run`, and compares stdout and exit status against the installed CRuby gem.
-
-### Lint
-
-`bin/lint` checks the code with the shared rules of [spin-lint](https://github.com/rubyspins/spin-lint), and `bin/lint -a` fixes what it safely can.
-
-### Strict mode
-
-`bin/strict` checks the files that say `# strict: true`: nothing in them may fall back to dynamic execution unless `sig/` declares it or a comment gives the reason. It needs Spinel on `PATH`. The [rules](https://github.com/rubyspins/spin-lint#strict-mode) are in spin-lint. To leave strict mode out, remove the comments.
-
-## Package layout (one implementation)
-
-| File | Responsibility |
-| --- | --- |
-| `lib/spin_trap.rb` | Canonical `SpinTrap` implementation |
-| `lib/spin_trap/version.rb` | The version alone, so Bundler can read the gemspec before dependencies are installed |
-| `lib/spin-trap.rb` | `require_relative "spin_trap"` for plain `Bundler.require` |
-| `spin-trap.rb` | `require_relative "lib/spin_trap"` for `spin` package default `require "spin-trap"` |
-| `spin_trap.rb` | `require_relative "lib/spin_trap"` for explicit native `require "spin_trap"` |
-| `spin.toml` | Spinel package manifest (`[package]` name and version) |
-| `sig/spin_trap.rbs` | Handwritten RBS signatures for the public API, shipped in the gem |
-| `spin-trap.gemspec` | RubyGems package specification (works before first git commit) |
-| `test/spin_trap_test.rb` | Pure Spinel-compilable parity test (CRuby-only tooling stays in `bin/verify`) |
-
-For single-word gem names without hyphens (for example `mylib`), `bin/new-gem` omits the redundant hyphenated forwarding files automatically.
-
-## Type signatures (RBS)
-
-Every gem made from this template ships handwritten RBS signatures for its public API in `sig/spin_trap.rbs` (`bin/new-gem` renames it with the gem). Editors and type checkers that read RBS pick them up from the installed gem, and `bin/verify` needs the `rbs` gem (`gem install rbs`) to validate them.
-
-Spinel can take them too, with `--rbs`. It trusts a signature and emits native code from it, so a wrong signature is a wrong native program. Build with `--strict-rbs`: it refuses a build where the code contradicts a signature or silently drops one, which a plain `--rbs` build ignores. `-DSP_RBS_CHECK` in the C flags also aborts when a value reaches a signed slot with another type at run time. `bin/verify` builds the parity test that way:
+## Verify
 
 ```sh
-spinel --strict-require --rbs sig --strict-rbs --cc="cc -DSP_RBS_CHECK" -I lib test/spin_trap_test.rb -o build/test/spin_trap_test_rbs
+bundle install
+./bin/verify --index
+./bin/lint
+./bin/strict
 ```
-
-Conventions, from the Ruby Spins gems that adopted RBS:
-
-- Write the signature from the code, and change both together. Keep the run-time checks in the code: a signed build still passes nil and values whose type is known only at run time.
-- In Spinel, `untyped` (and a union such as `:a | :b`) pins a slot to a boxed value. An interface (`_Database`) or a generic method (`[T]`) is left to Spinel's own inference. Describe a dependency without signatures by an interface of the methods you call.
-- Where `--strict-rbs` refuses a value that comes out of an untyped source (a database row, a header), convert it at the source (`.to_i`) when the value stays the same, or declare the slot `untyped`.
-- `spinel_rbs_extract sig` prints the seed each signature becomes.
-
-## Compatibility & tested revisions
-
-Report only verified combinations here. Distinguish upstream `matz/spinel` releases from fork builds.
-
-| Runtime | Revision / tag | OS & arch | Compiler | Verified checks |
-| --- | --- | --- | --- | --- |
-| CRuby | `4.0.10` (`a704b7cd95`) | macOS arm64 | — | Direct test, isolated gem install, `Bundler.require`, dual-order load |
-| Spinel (fork pin) | `2026.11.29+5440` (`2cee0d012074`) | macOS arm64 | Apple clang 17.0.0 | `spin test`, sibling `--path` and `--git` consumer apps |
-| Spinel (upstream release) | `2026.12.22.1` (`955e161b4b8b`) | Linux amd64, macOS arm64 | System `cc` | Configured in `.spinel-version` (verified in CI) |
-
-### Upstream Spinel references (pinned to `2026.12.22.1`)
-
-- [Library workflow (`docs/spin.md`)](https://github.com/matz/spinel/blob/955e161b4b8b7ddd0b366c81505caae6a6588631/docs/spin.md#starting-a-library)
-- [Limitations (`docs/limitations.md`)](https://github.com/matz/spinel/blob/955e161b4b8b7ddd0b366c81505caae6a6588631/docs/limitations.md)
-- [`require` resolution (`docs/require.md`)](https://github.com/matz/spinel/blob/955e161b4b8b7ddd0b366c81505caae6a6588631/docs/require.md)
-- [Upstream contribution guidance (`CONTRIBUTING.md`)](https://github.com/matz/spinel/blob/955e161b4b8b7ddd0b366c81505caae6a6588631/CONTRIBUTING.md)
-
-### Known gaps
-
-- `spin` resolves package root requires relative to the package root, while RubyGems/Bundler resolves from `lib/`. Keeping the thin root and `lib/` forwarding files bridges both worlds with one implementation.
-- Dynamic `require` expressions and runtime `$LOAD_PATH` mutations are unsupported under Spinel AOT (`--strict-require` / `spin build`); keep every `require` literal.
-- Publishing to `spin-index` stays manual.
-
-## Releasing
-
-Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`: it pushes the gem to RubyGems and creates the GitHub release from `CHANGELOG.md`, so the two never drift.
-
-Before the first release:
-
-1. Add a [pending trusted publisher](https://rubygems.org/profile/oidc/pending_trusted_publishers) for the gem: this repository, workflow `release.yml`, no environment.
-2. Set the repository variable `RUBYGEMS_OWNER` to the account ID that page shows: `gh variable set RUBYGEMS_OWNER --body ID`. RubyGems refuses to create a gem without it.
-3. Set the repository's topics on GitHub, so people can find it: `ruby`, `spinel` and two or three words for what the gem does, for example `gh repo edit --add-topic ruby,spinel,cache`.
 
 ## License
 

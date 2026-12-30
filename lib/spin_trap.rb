@@ -2,34 +2,37 @@
 # strict: true
 
 require_relative "spin_trap/version"
+require_relative "spin_trap/errors"
+require_relative "spin_trap/prefix"
+require_relative "spin_trap/request"
+require_relative "spin_trap/matcher"
+require_relative "spin_trap/stub"
+require_relative "spin_trap/registry"
+require_relative "spin_trap/response"
+require_relative "spin_trap/net_http"
+require_relative "spin_trap/transport"
 
+# Fake HTTP responses in tests, and block real requests.
 module SpinTrap
-  @init_count = (@init_count || 0) + 1
+  REGISTRY = Registry.new
+  REGISTRY.enable!
 
-  def self.init_count = @init_count
+  def self.registry = REGISTRY
+  def self.enable! = REGISTRY.enable!
 
-  # Format a trimmed label with an exclamation mark.
-  # Raises ArgumentError when the input is nil or blank.
-  def self.label(name)
-    raise ArgumentError, "name must be a non-empty String" unless name.is_a?(String)
+  def self.disable! = REGISTRY.disable!
+  def self.enabled? = REGISTRY.enabled?
+  def self.disable_net_connect!(allow_localhost: false, allow: nil) = REGISTRY.disable_net_connect!(allow_localhost:, allow:)
+  def self.allow_net_connect! = REGISTRY.allow_net_connect!
+  def self.stub_request(method, uri) = REGISTRY.stub_request(method, uri)
+  def self.prefix(value) = Prefix.new(value)
+  def self.requests = REGISTRY.requests
 
-    trimmed = name.strip
-    raise ArgumentError, "name must not be blank" if trimmed.empty?
-
-    trimmed.upcase + "!"
+  def self.requested?(method, uri, times: nil, headers: nil, query: nil, body: nil, &block)
+    REGISTRY.requested?(method, uri, times:, headers:, query:, body:, &block)
   end
 
-  # Join non-empty tokens with a separator while preserving Unicode characters.
-  def self.join_tags(tags, separator = " · ")
-    raise ArgumentError, "tags must be an Array" unless tags.is_a?(Array)
+  def self.reset! = REGISTRY.reset!
 
-    cleaned = []
-    tags.each do |tag|
-      next if tag.nil?
-
-      text = tag.to_s.strip # strict: allow a tag may be any object
-      cleaned << text unless text.empty?
-    end
-    cleaned.join(separator)
-  end
+  def self.handle_net_http(http, net_req, body_arg, block, &) = NetHttpBridge.handle(http, net_req, body_arg, block, &)
 end
