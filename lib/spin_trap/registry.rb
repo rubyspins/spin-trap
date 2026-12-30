@@ -59,7 +59,11 @@ module SpinTrap
       stub
     end
 
-    def requests = @lock.synchronize { @requests.dup }
+    def requests
+      copy = []
+      @lock.synchronize { @requests.each { |req| copy << req } }
+      copy
+    end
 
     def record(request)
       @lock.synchronize { @requests << request }

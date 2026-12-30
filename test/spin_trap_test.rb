@@ -1,6 +1,7 @@
 require "spin_trap"
 require "net/http"
 require "socket"
+require "stringio"
 require "timeout"
 
 puts "version=#{SpinTrap::VERSION}"
@@ -126,3 +127,39 @@ puts "req_count=#{SpinTrap.requests.length}"
 SpinTrap.reset!
 puts "after_reset=#{SpinTrap.requests.length}"
 puts "after_reset_requested=#{SpinTrap.requested?(:get, "https://api.example.com/seq")}"
+
+# 9. body_stream matching and block predicate matcher
+SpinTrap.stub_request(:post, "https://api.example.com/upload")
+  .with(body: "stream-payload") { |req| req.headers["x-upload"] == "yes" }
+  .to_return(status: 201, body: "uploaded")
+
+upload_req = Net::HTTP::Post.new("/upload", { "X-Upload" => "yes", "Content-Length" => "14" })
+upload_req.body_stream = StringIO.new("stream-payload")
+upload_res = Net::HTTP.start("api.example.com", 443, use_ssl: true) { |h| h.request(upload_req) }
+puts "body_stream=#{upload_res.code} #{upload_res.body}"
+
+# 10. allow:, allow_net_connect!, and disable! against real loopback server
+server2 = TCPServer.new("127.0.0.1", 0)
+port2 = server2.addr[1]
+thread2 = Thread.new do
+  3.times do |i|
+    sock = server2.accept
+    while (line = sock.gets)
+      break if line.strip.empty?
+    end
+    sock.write("HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nok#{i}")
+    sock.close
+  end
+end
+
+SpinTrap.disable_net_connect!(allow: ["127.0.0.1"])
+r_allow = Net::HTTP.get(URI("http://127.0.0.1:#{port2}/a"))
+SpinTrap.allow_net_connect!
+r_open = Net::HTTP.get(URI("http://127.0.0.1:#{port2}/b"))
+SpinTrap.disable_net_connect!
+SpinTrap.disable!
+r_disabled = Net::HTTP.get(URI("http://127.0.0.1:#{port2}/c"))
+thread2.join
+server2.close
+SpinTrap.enable!
+puts "modes=#{r_allow},#{r_open},#{r_disabled}"

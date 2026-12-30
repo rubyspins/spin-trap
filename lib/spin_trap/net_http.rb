@@ -76,10 +76,29 @@ module SpinTrap
         method: net_req.method,
         uri: build_uri(http, net_req.path.to_s),
         headers: extract_headers(net_req),
-        body: body_arg.nil? ? net_req.body : body_arg # strict: allow Net::HTTPGenericRequest body reader
+        body: extract_body(net_req, body_arg)
       )
     end
     private_class_method :build_request
+
+    def self.extract_body(net_req, body_arg)
+      return body_arg unless body_arg.nil?
+
+      stream = net_req.body_stream # strict: allow Net::HTTPGenericRequest body_stream reader
+      return read_body_stream(stream) unless stream.nil?
+
+      net_req.body # strict: allow Net::HTTPGenericRequest body reader
+    end
+    private_class_method :extract_body
+
+    def self.read_body_stream(stream)
+      content = stream.read # strict: allow body_stream IO read
+      stream.rewind if stream.is_a?(StringIO) || stream.is_a?(IO) # strict: allow rewindable body_stream
+      content
+    rescue IOError, SystemCallError
+      nil
+    end
+    private_class_method :read_body_stream
 
     def self.build_uri(http, path)
       return path if path.start_with?("http://", "https://")

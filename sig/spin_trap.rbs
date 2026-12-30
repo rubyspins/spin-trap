@@ -175,6 +175,8 @@ module SpinTrap
   module NetHttpBridge
     def self.handle: (untyped http, untyped net_req, untyped body_arg, untyped block) { () -> untyped } -> untyped
     def self.build_request: (untyped http, untyped net_req, untyped body_arg) -> Request
+    def self.extract_body: (untyped net_req, untyped body_arg) -> untyped
+    def self.read_body_stream: (untyped stream) -> untyped
     def self.build_uri: (untyped http, String path) -> String
     def self.extract_headers: (untyped net_req) -> Hash[String, String]
   end

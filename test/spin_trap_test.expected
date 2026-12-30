@@ -26,3 +26,5 @@ req_seq_3=true
 req_count=12
 after_reset=0
 after_reset_requested=false
+body_stream=201 uploaded
+modes=ok0,ok1,ok2
