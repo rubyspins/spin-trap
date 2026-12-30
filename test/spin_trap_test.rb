@@ -7,8 +7,16 @@ require "timeout"
 puts "version=#{SpinTrap::VERSION}"
 puts "no_trap_method=#{SpinTrap.respond_to?(:trap)}"
 
-SpinTrap.enable!
-SpinTrap.reset!
+def refusal
+  yield
+  "missed"
+rescue StandardError => e
+  "#{e.class}: #{e.message.lines.first.to_s.strip}"
+end
+
+# 0. Blocked from the start, with nothing set up
+puts "default=#{refusal { Net::HTTP.get(URI("http://127.0.0.1:9/")) }}"
+
 SpinTrap.disable_net_connect!(allow_localhost: true)
 
 # 1. Exact URI, query order insensitivity, case-insensitive headers, JSON body, multi-value headers
@@ -163,3 +171,67 @@ thread2.join
 server2.close
 SpinTrap.enable!
 puts "modes=#{r_allow},#{r_open},#{r_disabled}"
+
+# 11. A request on a session that was never started is counted once, and an allowed stream arrives whole
+class OnceStream
+  def initialize(text) = @text = text
+
+  def read
+    text = @text
+    @text = ""
+    text
+  end
+end
+
+SpinTrap.reset!
+SpinTrap.disable_net_connect!(allow_localhost: true)
+server3 = TCPServer.new("127.0.0.1", 0)
+port3 = server3.addr[1]
+received = []
+thread3 = Thread.new do
+  2.times do
+    sock = server3.accept
+    length = 0
+    while (line = sock.gets)
+      break if line.strip.empty?
+
+      length = line.split(":").last.to_i if line.downcase.start_with?("content-length:")
+    end
+    received << (length > 0 ? sock.read(length) : "")
+    sock.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+    sock.close
+  end
+end
+Net::HTTP.new("127.0.0.1", port3).request(Net::HTTP::Get.new("/once"))
+puts "unstarted_count=#{SpinTrap.requests.length}"
+stream_req = Net::HTTP::Post.new("/stream", { "Content-Length" => "7" })
+stream_req.body_stream = OnceStream.new("payload")
+Net::HTTP.start("127.0.0.1", port3) { |h| h.request(stream_req) }
+thread3.join
+server3.close
+puts "stream_sent=#{received.last}"
+
+# 12. Matcher blocks may use SpinTrap; JSON arrays and forms
+base = "https://api.example.com"
+SpinTrap.reset!
+SpinTrap.stub_request(:get, "#{base}/journal").with { |_req| SpinTrap.requests.empty? }.to_return(body: "seen")
+puts "block_uses_journal=#{Net::HTTP.get(URI("#{base}/journal"))}"
+SpinTrap.stub_request(:post, "#{base}/array").with(body: [1, { "a" => 2 }]).to_return(body: "array")
+puts "json_array=#{Net::HTTP.post(URI("#{base}/array"), '[1,{"a":2}]').body}"
+SpinTrap.stub_request(:post, "#{base}/form").with(body: { "b" => "x y", "a" => 1 }).to_return(body: "form")
+puts "form=#{Net::HTTP.post_form(URI("#{base}/form"), { "a" => "1", "b" => "x y" }).body}"
+puts "form_other=#{refusal { Net::HTTP.post_form(URI("#{base}/form"), { "a" => "2", "b" => "x y" }) }}"
+
+# 13. Responses: framing headers, bytes, reasons, and mistakes in a stub
+SpinTrap.stub_request(:get, "#{base}/framing")
+  .to_return(status: 405, headers: { "Transfer-Encoding" => "chunked", "content-length" => "99" }, body: "日本")
+framed = Net::HTTP.get_response(URI("#{base}/framing"))
+puts "framing=#{framed.message} #{framed["content-length"]} #{framed["transfer-encoding"].inspect} #{framed.body.encoding}"
+SpinTrap.stub_request(:get, "#{base}/hash").to_return(body: { "id" => 1 })
+puts "hash_body=#{refusal { Net::HTTP.get(URI("#{base}/hash")) }}"
+SpinTrap.stub_request(:get, "#{base}/keys").to_return { |_req| { "id" => 1 } }
+puts "unknown_keys=#{refusal { Net::HTTP.get(URI("#{base}/keys")) }}"
+twice = Net::HTTP.new("api.example.com", 443)
+twice.start
+puts "double_start=#{refusal { twice.start }}"
+twice.finish

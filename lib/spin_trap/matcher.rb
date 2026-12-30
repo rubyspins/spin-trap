@@ -165,26 +165,35 @@ module SpinTrap
     def append_body_mismatches(request, reasons)
       return nil if @body.nil?
 
-      reasons << "body: did not match #{format_value(@body)}" unless body_matches?(request.body)
+      reasons << "body: did not match #{format_value(@body)}" unless body_matches?(request)
       nil
     end
 
-    def body_matches?(actual_body)
+    def body_matches?(request)
       expected = @body
+      actual_body = request.body
       case expected
       when String then actual_body == expected
       when Regexp then expected.match?(actual_body)
-      when Hash then json_matches?(expected, actual_body)
+      when Hash then request.form? ? form_matches?(expected, actual_body) : json_matches?(expected, actual_body)
+      when Array then json_matches?(expected, actual_body)
       when Proc then expected.call(actual_body) ? true : false # strict: allow user body matcher Proc
       else actual_body == expected.to_s # strict: allow fallback body comparison
       end
     end
 
-    def json_matches?(expected_hash, actual_body)
+    def form_matches?(expected_hash, actual_body)
+      pairs = expected_hash.map { |key, value| [key, value] }
+      query_matches_exact?(URI.decode_www_form(actual_body), pairs)
+    rescue ArgumentError
+      false
+    end
+
+    def json_matches?(expected_json, actual_body)
       return false if actual_body.empty?
 
       parsed = JSON.parse(actual_body)
-      stringify_keys(parsed) == stringify_keys(expected_hash) # strict: allow JSON values are dynamically typed
+      stringify_keys(parsed) == stringify_keys(expected_json) # strict: allow JSON values are dynamically typed
     rescue JSON::ParserError
       false
     end

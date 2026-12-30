@@ -2,6 +2,7 @@
 # strict: true
 
 require "net/http"
+require "stringio"
 require_relative "request"
 require_relative "response"
 
@@ -11,7 +12,7 @@ module SpinTrap
     def start(&)
       return super unless SpinTrap.enabled? && !@spin_trap_passthrough # strict: allow Net::HTTP#start super dispatch
 
-      raise IOError, "HTTP session already opened" if @started
+      raise IOError, "HTTP session already opened" if started?
 
       @spin_trap_session = true
       return self unless block_given?
@@ -36,7 +37,8 @@ module SpinTrap
     end
 
     def request(req, body = nil, &block)
-      unless SpinTrap.enabled?
+      # Net::HTTP#request calls itself through start when the session is not open yet.
+      unless SpinTrap.enabled? && !@spin_trap_passthrough # strict: allow the flag is unset until the first real request
         req.body = body unless body.nil? # strict: allow Net::HTTPGenericRequest body writer
         return super(req, &block)
       end
@@ -62,7 +64,8 @@ module SpinTrap
       stub = registry.match_stub(request)
       if stub
         registry.record(request)
-        return ResponseBuilder.execute(stub.next_action, request, response_body_permitted: net_req.response_body_permitted?, &block)
+        return ResponseBuilder.execute(stub.next_action, request, response_body_permitted: net_req.response_body_permitted?,
+          uri: request_uri(net_req), &block)
       end
 
       raise NetConnectNotAllowedError, registry.format_unmatched_error(request) unless registry.net_connect_allowed?(request.host)
@@ -81,24 +84,28 @@ module SpinTrap
     end
     private_class_method :build_request
 
+    # What the response's `uri` is: nil when the request was made with a path. Spinel's responses have none.
+    def self.request_uri(net_req)
+      return nil if RUBY_ENGINE == "spinel"
+
+      net_req.uri # strict: allow Net::HTTPGenericRequest uri reader
+    end
+    private_class_method :request_uri
+
     def self.extract_body(net_req, body_arg)
       return body_arg unless body_arg.nil?
 
       stream = net_req.body_stream # strict: allow Net::HTTPGenericRequest body_stream reader
-      return read_body_stream(stream) unless stream.nil?
+      unless stream.nil? # strict: allow body_stream may be any reader
+        # Read once here, so an allowed request sends the copy.
+        content = stream.read.to_s # strict: allow body_stream IO read
+        net_req.body_stream = StringIO.new(content) # strict: allow Net::HTTPGenericRequest body_stream writer
+        return content
+      end
 
       net_req.body # strict: allow Net::HTTPGenericRequest body reader
     end
     private_class_method :extract_body
-
-    def self.read_body_stream(stream)
-      content = stream.read # strict: allow body_stream IO read
-      stream.rewind if stream.is_a?(StringIO) || stream.is_a?(IO) # strict: allow rewindable body_stream
-      content
-    rescue IOError, SystemCallError
-      nil
-    end
-    private_class_method :read_body_stream
 
     def self.build_uri(http, path)
       return path if path.start_with?("http://", "https://")

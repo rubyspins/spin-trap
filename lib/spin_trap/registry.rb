@@ -14,7 +14,7 @@ module SpinTrap
     def initialize
       @lock = Mutex.new
       @enabled = false
-      @allow_net_connect = true
+      @allow_net_connect = false
       @allow_localhost = false
       @allowed_hosts = []
       @stubs = []
@@ -71,19 +71,16 @@ module SpinTrap
     end
 
     def match_stub(request)
-      @lock.synchronize do
-        index = @stubs.length - 1
-        found = nil
-        while index >= 0
-          candidate = @stubs[index]
-          if candidate&.matches?(request)
-            found = candidate
-            break
-          end
-          index -= 1
-        end
-        found
+      # Outside the lock: a matcher block may itself use SpinTrap.
+      registered = stubs
+      index = registered.length - 1
+      while index >= 0
+        candidate = registered[index]
+        return candidate if candidate&.matches?(request)
+
+        index -= 1
       end
+      nil
     end
 
     def requested?(method, uri, times: nil, headers: nil, query: nil, body: nil, &block)
@@ -105,14 +102,18 @@ module SpinTrap
     end
 
     def format_unmatched_error(request)
-      stubs_copy = []
-      @lock.synchronize { @stubs.each { |stub| stubs_copy << stub } }
       lines = ["Real HTTP connections are disabled. Unregistered request: #{request.signature}"]
-      append_nearest_stub(lines, request, stubs_copy)
+      append_nearest_stub(lines, request, stubs)
       lines.join("\n")
     end
 
     private
+
+    def stubs
+      copy = []
+      @lock.synchronize { @stubs.each { |stub| copy << stub } }
+      copy
+    end
 
     def normalize_allowed(allow)
       return [] if allow.nil?

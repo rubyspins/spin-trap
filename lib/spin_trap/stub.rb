@@ -36,6 +36,7 @@ module SpinTrap
     attr_reader :matcher, :times_invoked
 
     def initialize(matcher)
+      @lock = Mutex.new
       @matcher = matcher
       @actions = []
       @times_invoked = 0
@@ -65,8 +66,7 @@ module SpinTrap
 
     # Returns the next action in sequence, repeating the last one once exhausted.
     def next_action
-      index = @times_invoked
-      @times_invoked += 1
+      index = @lock.synchronize { (@times_invoked += 1) - 1 }
       return ResponseAction.new if @actions.empty?
 
       clamped = index < @actions.length ? index : @actions.length - 1

@@ -48,6 +48,7 @@ module SpinTrap
     def base_uri: () -> String
     def query_pairs: () -> Array[Array[String]]
     def signature: () -> String
+    def form?: () -> bool
 
     private
 
@@ -83,7 +84,9 @@ module SpinTrap
     def append_exact_uri_mismatches: (Request request, Request expected_req, Array[String] reasons) -> void
     def combined_query: (Request expected_req) -> Array[Array[untyped]]
     def query_matches_exact?: (Array[Array[String]] actual_pairs, Array[Array[untyped]] expected_pairs) -> bool
-    def json_matches?: (Hash[untyped, untyped] expected_hash, String actual_body) -> bool
+    def body_matches?: (Request request) -> bool
+    def form_matches?: (Hash[untyped, untyped] expected_hash, String actual_body) -> bool
+    def json_matches?: (untyped expected_json, String actual_body) -> bool
     def stringify_keys: (untyped value) -> untyped
     def value_matches?: (untyped expected, String actual) -> bool
     def format_value: (untyped value) -> String
@@ -148,6 +151,7 @@ module SpinTrap
 
     private
 
+    def stubs: () -> Array[Stub]
     def normalize_allowed: (untyped allow) -> Array[untyped]
     def host_rule_matches?: (untyped rule, String host) -> bool
     def append_nearest_stub: (Array[String] lines, Request request, Array[Stub] stubs) -> void
@@ -156,11 +160,16 @@ module SpinTrap
 
   module ResponseBuilder
     REASONS: Hash[String, String]
+    SPEC_KEYS: Array[String]
+    FRAMING: Array[String]
 
-    def self.execute: (ResponseAction | RaiseAction action, Request request, ?response_body_permitted: bool) ?{ (untyped) -> untyped } -> untyped
+    def self.execute: (ResponseAction | RaiseAction action, Request request, ?response_body_permitted: bool, ?uri: untyped) ?{ (untyped) -> untyped } -> untyped
     def self.raise_for: (RaiseAction action) -> bot
+    def self.body_bytes: (untyped body) -> String
+    def self.framed: (untyped headers, String body_str) -> Hash[String, untyped]
     def self.resolve_spec: (ResponseAction action, Request request) -> Hash[Symbol, untyped]
-    def self.build_http_response: (String code_str, String reason_str, untyped headers, String? body_str, bool response_body_permitted) ?{ (untyped) -> untyped } -> untyped
+    def self.refuse_unknown_keys: (Hash[untyped, untyped] spec) -> nil
+    def self.build_http_response: (String code_str, String reason_str, untyped headers, String? body_str, bool response_body_permitted, untyped uri) ?{ (untyped) -> untyped } -> untyped
     def self.build_spinel_response: (String code_str, String reason_str, untyped headers, String? body_str) ?{ (untyped) -> untyped } -> untyped
     def self.apply_headers: (untyped res, untyped headers) -> nil
   end
@@ -176,7 +185,7 @@ module SpinTrap
     def self.handle: (untyped http, untyped net_req, untyped body_arg, untyped block) { () -> untyped } -> untyped
     def self.build_request: (untyped http, untyped net_req, untyped body_arg) -> Request
     def self.extract_body: (untyped net_req, untyped body_arg) -> untyped
-    def self.read_body_stream: (untyped stream) -> untyped
+    def self.request_uri: (untyped net_req) -> untyped
     def self.build_uri: (untyped http, String path) -> String
     def self.extract_headers: (untyped net_req) -> Hash[String, String]
   end

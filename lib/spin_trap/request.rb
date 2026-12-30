@@ -26,6 +26,8 @@ module SpinTrap
       URI.decode_www_form(@query)
     end
 
+    def form? = (@headers["content-type"] || "").downcase.start_with?("application/x-www-form-urlencoded")
+
     def signature = "#{@method.to_s.upcase} #{@uri_string}"
 
     private
