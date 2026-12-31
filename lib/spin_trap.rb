@@ -23,6 +23,13 @@ module SpinTrap
   def self.enabled? = REGISTRY.enabled?
   def self.disable_net_connect!(allow_localhost: false, allow: nil) = REGISTRY.disable_net_connect!(allow_localhost:, allow:)
   def self.allow_net_connect! = REGISTRY.allow_net_connect!
+
+  # Sends what this one connection asks for real, while the rest stays blocked. Call it before `start`.
+  def self.let_through(http)
+    http.spin_trap_let_through # strict: allow Net::HTTP with NetHttpPatch prepended
+    nil
+  end
+
   def self.stub_request(method, uri) = REGISTRY.stub_request(method, uri)
   def self.prefix(value) = Prefix.new(value)
   def self.requests = REGISTRY.requests

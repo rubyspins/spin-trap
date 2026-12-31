@@ -27,7 +27,7 @@ SpinTrap.requests.size # => 1
 SpinTrap.reset!
 ```
 
-Load it only in tests. From then on every `Net::HTTP` request without a stub raises `SpinTrap::NetConnectNotAllowedError`. `SpinTrap.disable_net_connect!(allow_localhost: true, allow: ["db.example.com"])` lets some hosts through, and `SpinTrap.allow_net_connect!` lets all through. `SpinTrap.reset!` clears stubs and recorded requests, and keeps that choice.
+Load it only in tests. From then on every `Net::HTTP` request without a stub raises `SpinTrap::NetConnectNotAllowedError`. `SpinTrap.disable_net_connect!(allow_localhost: true, allow: ["db.example.com"])` lets some hosts through, and `SpinTrap.allow_net_connect!` lets all through. `SpinTrap.let_through(http)` does it for one `Net::HTTP` connection, before `start`, whatever the stubs. `SpinTrap.reset!` clears stubs and recorded requests, and keeps that choice.
 
 ## Matching, sequences, and errors
 

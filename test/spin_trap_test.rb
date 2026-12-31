@@ -235,3 +235,27 @@ twice = Net::HTTP.new("api.example.com", 443)
 twice.start
 puts "double_start=#{refusal { twice.start }}"
 twice.finish
+
+# 14. One connection let through, stubbed or not, while the rest stays blocked
+server4 = TCPServer.new("127.0.0.1", 0)
+port4 = server4.addr[1]
+thread4 = Thread.new do
+  2.times do |i|
+    sock = server4.accept
+    while (line = sock.gets)
+      break if line.strip.empty?
+    end
+    sock.write("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nreal#{i}")
+    sock.close
+  end
+end
+SpinTrap.reset!
+SpinTrap.disable_net_connect!
+SpinTrap.stub_request(:get, "http://127.0.0.1:#{port4}/").to_return(body: "stub")
+open_http = Net::HTTP.new("127.0.0.1", port4)
+SpinTrap.let_through(open_http)
+puts "let_through=#{open_http.start { |h| h.get("/").body }} #{open_http.get("/").body}"
+puts "still_stubbed=#{Net::HTTP.get(URI("http://127.0.0.1:#{port4}/"))}"
+puts "still_blocked=#{refusal { Net::HTTP.get(URI("http://127.0.0.1:#{port4}/other")) }.start_with?("SpinTrap::NetConnectNotAllowedError")}"
+thread4.join
+server4.close

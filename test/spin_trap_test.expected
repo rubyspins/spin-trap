@@ -1,4 +1,4 @@
-version=0.1.1
+version=0.1.2
 no_trap_method=false
 default=SpinTrap::NetConnectNotAllowedError: Real HTTP connections are disabled. Unregistered request: GET http://127.0.0.1:9/
 post_class=Net::HTTPCreated
@@ -39,3 +39,6 @@ framing=Method Not Allowed 6 nil ASCII-8BIT
 hash_body=ArgumentError: a response body must be a String: use JSON.generate for a Hash or Array
 unknown_keys=ArgumentError: unknown response keys id: use status, headers, body and reason
 double_start=IOError: HTTP session already opened
+let_through=real0 real1
+still_stubbed=stub
+still_blocked=true
