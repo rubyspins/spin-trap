@@ -12,6 +12,7 @@ module SpinTrap
   def self.enabled?: () -> bool
   def self.disable_net_connect!: (?allow_localhost: bool, ?allow: untyped) -> nil
   def self.allow_net_connect!: () -> nil
+  def self.let_through: (untyped http) -> nil
   def self.stub_request: (Symbol | String method, untyped uri) -> Stub
   def self.prefix: (String value) -> Prefix
   def self.requests: () -> Array[Request]
@@ -176,6 +177,7 @@ module SpinTrap
 
   module NetHttpPatch
     def start: () ?{ (untyped) -> untyped } -> untyped
+    def spin_trap_let_through: () -> nil
     def started?: () -> bool
     def finish: () -> untyped
     def request: (untyped req, ?untyped body) ?{ (untyped) -> untyped } -> untyped

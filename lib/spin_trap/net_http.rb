@@ -24,6 +24,12 @@ module SpinTrap
       end
     end
 
+    # Set for good here; `request` below sets it only while one allowed request runs.
+    def spin_trap_let_through
+      @spin_trap_passthrough = true
+      nil
+    end
+
     def started? = @started || (@spin_trap_session ? true : false)
 
     def finish
