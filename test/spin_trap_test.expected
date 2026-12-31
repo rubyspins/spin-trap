@@ -1,4 +1,4 @@
-version=0.1.0
+version=0.1.1
 no_trap_method=false
 default=SpinTrap::NetConnectNotAllowedError: Real HTTP connections are disabled. Unregistered request: GET http://127.0.0.1:9/
 post_class=Net::HTTPCreated
